@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Honey Drip trade calculator</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0d0b07">
+<meta name="apple-mobile-web-app-title" content="Trade Calc">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;0,800;1,800&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Single dark theme, matching the group's graphics. Layout: inputs, key numbers, scale-out ladder, checklist */
+:root{color-scheme:dark;--bg:#0d0b07;--panel:#1a160d;--line:#3a3119;--text:#f7f1e1;--mute:#b3a98c;--gold:#ffc61a;--green:#4ade5a;--blue:#45b6ff;--red:#ff5a4f;
+--display:"Barlow Condensed","Arial Narrow",sans-serif;--body:Barlow,system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.45 var(--body);font-variant-numeric:tabular-nums}
+main{max-width:880px;margin:0 auto;padding:24px 16px 48px;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--display);text-transform:uppercase;margin:0;line-height:1.05}
+h1{font-size:clamp(2.2rem,8vw,3.6rem);font-style:italic;color:var(--gold)}
+h2{font-size:1.6rem}
+p{margin:0}
+.mute{color:var(--mute);font-size:.9rem}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+label{display:block;font-weight:600;margin-bottom:6px}
+input,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:10px 12px;font:600 1rem var(--body)}
+input:focus-visible,select:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+#account{font:800 2.6rem var(--display);border:2px solid var(--gold)}
+.opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin-top:16px;align-items:end}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+.big{font:800 2.8rem/1.1 var(--display)}
+.warn{border-color:var(--red);color:var(--red);font-weight:600}
+.ladder{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+.step{border-top:6px solid var(--c)}
+.step h3{font-size:2rem;color:var(--c)}
+dl{margin:12px 0 0;display:flex;flex-direction:column;gap:10px}
+dt{color:var(--mute);font-size:.85rem}
+dd{margin:0;font-weight:600;font-size:1.1rem}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:500;margin:10px 0 0}
+.check input{width:20px;height:20px;flex:none;accent-color:var(--gold)}
+ul{margin:10px 0 0;padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Trade calculator</h1>
+<p class="mute">Honey Drip Network rules. Put in your account size and get your numbers.</p>
+</header>
+
+<section class="panel">
+<label for="account">Your account size ($)</label>
+<input id="account" inputmode="decimal" autocomplete="off" value="2,000">
+<div class="opts">
+<div><label for="price">Contract price (optional)</label><input id="price" inputmode="decimal" autocomplete="off" placeholder="e.g. 0.85"></div>
+<div><label for="trades">Trades open at once</label><select id="trades"><option>1</option><option selected>2</option><option>3</option><option>4</option></select></div>
+<div><label for="stop">Stop loss (% you can lose)</label><input id="stop" inputmode="decimal" autocomplete="off" value="20"></div>
+<div><label for="size">Trade size</label><select id="size"><option value="1">Full size</option><option value="0.5">Half size</option><option value="0.25">Quarter size</option></select></div>
+</div>
+<p class="mute" style="margin-top:12px">Stop loss means get out so you don't lose more. It starts at 20%. 0DTE (expires today)? Pick half or quarter size.</p>
+</section>
+
+<div id="out" aria-live="polite"></div>
+
+<section class="panel">
+<h2>Check before you enter</h2>
+<label class="check"><input type="checkbox" id="c1">It's an A+ setup: x2 breakout, 15 min ORB, Strat combo, break and retest, or 61.8 Fib bounce</label>
+<label class="check"><input type="checkbox" id="c2">I'm not chasing a move or trading from FOMO</label>
+<label class="check"><input type="checkbox" id="c3">It's my own A+ setup, and I'm not competing with anyone</label>
+<label class="check"><input type="checkbox" id="c4">This trade fits inside my risk limit</label>
+<label class="check"><input type="checkbox" id="c5">I'll wait for the setup to play out and only exit early if my stop is hit</label>
+<p id="ready" style="margin-top:14px;font-weight:600"></p>
+</section>
+
+<section class="panel">
+<h2>Bonus rules</h2>
+<ul>
+<li>Avoid 0DTE contracts when day trading. If you play them, go half or quarter size.</li>
+<li>Avoid weekly contracts for swings unless you size them to go to zero.</li>
+</ul>
+</section>
+<p class="mute">For education only, not financial advice. Options can lose their full value, and a stop may fill worse than its price, especially overnight.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const num=s=>{const t=String(s).replace(/[$,%\s]/g,'');return t===''?NaN:Number(t)};
+const money=v=>'$'+v.toLocaleString('en-US',{minimumFractionDigits:v%1?2:0,maximumFractionDigits:2});
+const range=(a,b,f=money)=>f(a)===f(b)?f(a):f(a)+' to '+f(b);
+const row=(k,v)=>`<div><dt>${k}</dt><dd>${v}</dd></div>`;
+const stat=(k,v,note,color)=>`<div class="panel"><p class="mute">${k}</p><p class="big" style="color:var(${color})">${v}</p><p class="mute">${note}</p></div>`;
+
+function calc(){
+  const acct=num($('account').value), stop=num($('stop').value), priceText=$('price').value.trim(), price=num(priceText);
+  const trades=+$('trades').value, mult=+$('size').value, out=$('out');
+  const fail=m=>out.innerHTML=`<div class="panel warn">${m}</div>`;
+  if(!(acct>0&&isFinite(acct)))return fail('Enter your account size as a number above 0.');
+  if(!(stop>0&&stop<=100))return fail('Enter a stop loss between 1 and 100.');
+  if(priceText&&!(price>0&&isFinite(price)))return fail('Enter the contract price as a number above 0, or leave it empty.');
+
+  const rate=acct<25000?0.20:0.10;
+  const max=Math.floor(acct*rate*100)/100, per=Math.floor(max/trades*mult*100)/100;
+  const has=!!priceText, n=has?Math.floor(per/(price*100)+1e-9):0;
+  const cost=has?Math.round(n*price*10000)/100:per;
+  const loss=cost*stop/100;
+  const cents=v=>Math.round(v*100+1e-6)/100;
+
+  let html='<div class="stats">'+
+    stat('Most in open trades at once',money(max),`${rate*100}% of ${money(acct)} (${acct<25000?'under':'at or over'} $25k)`,'--gold')+
+    stat('Amount per trade',money(per),`Full size ${money(cents(max/trades))} · Half ${money(cents(max/trades/2))} · Quarter ${money(cents(max/trades/4))}`,'--text')+
+    (has&&n===0?'':stat('Get out if you are down',money(Math.round(loss*100)/100),has?`Sell at ${money(price*(1-stop/100))} per contract`:`${stop}% of the trade. That's ${(loss/acct*100).toFixed(1)}% of your account`,'--red'))+
+    (has&&n>0?stat('Contracts to buy',n,`Costs ${money(cost)} at ${money(price)} each`,'--green'):'')+
+    '</div>';
+
+  if(has&&n===0){
+    out.innerHTML=html+`<div class="panel warn" style="margin-top:12px">Skip this contract. One costs ${money(price*100)}, more than your ${money(per)} per trade. Look for ${money(Math.floor(per)/100)} or less.</div>`;
+    return;
+  }
+
+  // share of the original position sold in total after each level
+  const levels=[
+    {c:'--green',lo:15,hi:20,total:.50,title:'+15% to +20%',trail:null},
+    {c:'--blue',lo:30,hi:50,total:.75,title:'+30% to +50%',trail:[10,15]},
+    {c:'--red',lo:100,hi:100,total:.90,title:'+100%',trail:[40,50]}];
+  let prevShare=0, prevN=0, bankLo=0, bankHi=0;
+  const cards=levels.map((l,i)=>{
+    const share=l.total-prevShare; prevShare=l.total;
+    let sell, part=share, left=1-l.total, sold=0;
+    if(has){
+      const cum=Math.min(n-1,Math.round(n*l.total)); sold=cum-prevN; prevN=cum;
+      part=sold/n; left=(n-cum)/n;
+      sell=sold?`Sell ${sold} of your ${n} contracts`:(n===1?"Don't sell yet. 1 contract can't be split":'Nothing new to sell. Keep what is left');
+    }else{
+      sell=['Sell half of your trade','Sell more, so 75% is sold in total','Sell more, so 90% is sold in total'][i];
+    }
+    const worth=(f,g)=>money(cents(cost*f*(1+g/100)));
+    const span=(f)=>range(l.lo,l.hi,g=>worth(f,g));
+    const lo=cents(cost*part*l.lo/100), hi=cents(cost*part*l.hi/100);
+    bankLo=cents(bankLo+lo); bankHi=cents(bankHi+hi);
+    let stopText;
+    if(!l.trail) stopText=`If it drops back to what you paid${has?` (${money(price)} a contract)`:''}, sell the rest. This is called break even.`;
+    else{
+      stopText=`If it drops ${l.trail[0]}% to ${l.trail[1]}% from its highest point, sell the rest.`;
+      if(has){const high=price*(1+l.lo/100);stopText+=` If the high is ${money(cents(high))}, that's ${range(cents(high*(1-l.trail[1]/100)),cents(high*(1-l.trail[0]/100)))}.`}
+    }
+    return `<div class="panel step" style="--c:var(${l.c})"><p class="mute">When you're up</p><h3>${l.title}</h3><dl>`+
+      row(`Your ${money(cost)} is now worth`,span(1))+
+      (has?row('Price per contract',range(cents(price*(1+l.lo/100)),cents(price*(1+l.hi/100)))):'')+
+      row('Take profit',sell)+
+      (part>0?row('Cash you get back from this sale',span(part))+row('Profit in that cash',range(lo,hi)):'')+
+      row('Total profit taken so far',range(bankLo,bankHi))+
+      row('Still in the trade',span(left))+
+      row('Protect the rest',stopText)+'</dl></div>';
+  }).join('');
+  out.innerHTML=html+`<h2 style="margin:22px 0 4px">When to take profit</h2><p style="margin-bottom:10px"><b>"Trim" means take profit:</b> sell part of your trade and keep the money. Here is what that looks like with ${money(cost)} in one trade.</p><div class="ladder">${cards}</div>`;
+}
+
+function ready(){
+  const boxes=[...document.querySelectorAll('input[type=checkbox]')], n=boxes.filter(b=>b.checked).length;
+  $('ready').textContent=n===boxes.length?'All checked. Trade your plan.':`${n} of ${boxes.length} checked. Don't enter yet.`;
+  $('ready').style.color=`var(${n===boxes.length?'--green':'--mute'})`;
+}
+
+// remember the numbers on this device
+const KEYS=['account','trades','stop'];
+try{const s=JSON.parse(localStorage.getItem('hd-calc')||'{}');KEYS.forEach(k=>{if(s[k])$(k).value=s[k]})}catch(e){}
+function update(){calc();ready();try{localStorage.setItem('hd-calc',JSON.stringify(Object.fromEntries(KEYS.map(k=>[k,$(k).value]))))}catch(e){}}
+document.addEventListener('input',update);
+document.addEventListener('change',update);
+update();
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
+</body>
+</html>
